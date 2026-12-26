@@ -13,7 +13,7 @@ py demo.py
 py -m unittest -v
 ```
 
-If your Python command is `python` or `python3`, use that in place of `py`. All 11 tests should pass. Every run starts with a fresh copy of the [sample data](sql/sample_data.sql).
+If your Python command is `python` or `python3`, use that in place of `py`. All 15 tests should pass. Every run starts with a fresh copy of the [sample data](sql/sample_data.sql).
 
 ## 1. Can matching totals hide a broken join?
 
@@ -42,6 +42,32 @@ The raw join now produces four rows and 120 units. The corrected join still has 
 At 8 a.m., the last successful file is only two minutes old. A and B completed the morning run. C completed a prior run and failed this morning. [The completeness query](sql/02_missing_sites.sql) uses `NOT EXISTS` to return every expected site without a completion for the requested run. The Python caller supplies the run ID and raises an error if no sites were configured.
 
 **Expected result.** Hold the morning report for site C. The retry test records C’s successful load and checks that the missing list clears. This example assumes one completed file per site is sufficient. A site with multiple required files would need a check at the file level.
+
+### Replay a missed deadline
+
+After C retries successfully at 08:12, the current completeness check passes. But was the morning report actually ready at 08:00? The [historical query](sql/02_missing_sites_as_of.sql) adds an inclusive cutoff:
+
+```sql
+AND f.event_at <= :as_of
+```
+
+The demo inserts the retry and checks three historical timestamps.
+
+| Cutoff (UTC) | Complete | Decision |
+| --- | ---: | --- |
+| 07:55 | 1 of 3 | HOLD: B, C |
+| 08:00 | 2 of 3 | HOLD: C |
+| 08:12 | 3 of 3 | READY |
+
+The Python function accepts `missing_sites(db, "morning", "2026-05-06 08:00")`. Without a cutoff it checks the current state, as before.
+
+Run the focused regression test:
+
+```powershell
+py -m unittest -v test_demo.DataChecks.test_historical_cutoff_excludes_late_retry
+```
+
+This fictional example assumes fixed run expectations, an append-only log, and UTC timestamps stored as fixed-width `YYYY-MM-DD HH:MM` text. A production audit would also need to retain historical changes to expectations and distinguish when an event occurred from when the system learned about it if events can arrive late.
 
 ## 3. Which defect rate belongs on the dashboard?
 
