@@ -51,6 +51,29 @@ class DataChecks(unittest.TestCase):
         with self.assertRaises(ValueError):
             missing_sites(self.db, "unknown")
 
+    def test_historical_cutoff_excludes_late_retry(self):
+        self.db.execute("INSERT INTO file_log VALUES "
+                        "('morning', 'C', 'complete', '2026-05-06 08:12')")
+        self.assertEqual(missing_sites(self.db, "morning"), [])
+        self.assertEqual(missing_sites(self.db, "morning", "2026-05-06 08:00"), ["C"])
+
+    def test_historical_cutoff_includes_event_at_deadline(self):
+        self.db.execute("INSERT INTO file_log VALUES "
+                        "('morning', 'C', 'complete', '2026-05-06 08:12')")
+        for cutoff, expected in [("07:50", ["A", "B", "C"]), ("07:51", ["B", "C"]),
+                                 ("07:55", ["B", "C"]), ("07:58", ["C"]),
+                                 ("08:11", ["C"]), ("08:12", [])]:
+            with self.subTest(cutoff=cutoff):
+                self.assertEqual(missing_sites(self.db, "morning", "2026-05-06 " + cutoff), expected)
+
+    def test_historical_cutoff_requires_expectations(self):
+        with self.assertRaises(ValueError):
+            missing_sites(self.db, "unknown", "2026-05-06 08:00")
+
+    def test_historical_cutoff_rejects_noncanonical_time(self):
+        with self.assertRaises(ValueError):
+            missing_sites(self.db, "morning", "2026-05-06 8:00")
+
     def test_different_denominators(self):
         self.assertEqual(rates(self.db), (15.0, 11.0))
 
